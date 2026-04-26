@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Roshan Timer</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: #000;
+  color: #e2e8f0;
+  font-family: 'Segoe UI', sans-serif;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 90px 40px;
+  flex-direction: column;
+}
+
+.ruler {
+  position: relative;
+  width: min(95vw, 1000px);
+  height: 80px;
+  cursor: crosshair;
+  user-select: none;
+  overflow: visible;
+}
+
+.ruler-line {
+  position: absolute;
+  left: 0; right: 0;
+  top: 50px;
+  height: 3px;
+  background: #2d3748;
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.tick {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+}
+
+.tick-bar {
+  position: absolute;
+  top: 43px;
+  left: 0;
+  width: 1.5px;
+  height: 14px;
+  background: #4a5568;
+  transform: translateX(-50%);
+}
+
+.tick-label {
+  position: absolute;
+  top: 28px;
+  left: 4px;
+  font-size: 0.58em;
+  opacity: 0.6;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  line-height: 1;
+}
+
+/* ==== OVERLAY ==== */
+.overlay {
+  position: absolute;
+  top: 47px;
+  height: 7px;
+  cursor: grab;
+}
+
+.overlay:active { cursor: grabbing; }
+
+.ov-solid {
+  position: absolute;
+  left: 0; top: 0;
+  height: 100%;
+  border-radius: 2px 0 0 2px;
+}
+
+.ov-dotted {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 0 2px 2px 0;
+}
+
+/* Indicator layer — single div always on top of all overlays */
+.ind-layer {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ov-ind {
+  position: absolute;
+  top: 54px; /* overlay bottom: 47 + 7 */
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ov-ind-time {
+  font-size: 0.58em;
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 0.9;
+}
+
+.ov-ind-line {
+  width: 1.5px;
+  border-radius: 1px;
+  background: #a855f7;
+}
+</style>
+</head>
+<body>
+
+<p style="font-size:0.7em;opacity:0.3;margin-bottom:18px;letter-spacing:0.3px;">Clique na linha para marcar a morte do roshan · arraste para ajustar · clique direito para remover</p>
+
+<div class="ruler" id="ruler">
+  <div class="ruler-line"></div>
+</div>
+
+<script>
+const T0 = 15, T1 = 65, SPAN = 50;
+const R_MIN = 8, R_VAR = 3;
+const COLOR = '#a855f7';
+
+const OV_BOTTOM  = 54;
+const BASE_LINE  = 18; 
+const STAGGER    = 14; 
+const LEVELS     = 3;
+
+const ruler = document.getElementById('ruler');
+
+const indLayer = document.createElement('div');
+indLayer.className = 'ind-layer';
+ruler.appendChild(indLayer);
+
+let ovIndex = 0;
+let globalDragging = false;
+
+function fmt(min) {
+  const m = Math.floor(min);
+  const s = Math.round((min - m) * 60);
+  return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+}
+
+const dn = ['🌝','🌚'];
+
+for (let t = T0, i = 0; t <= T1; t += 5, i++) {
+  const tick = document.createElement('div');
+  tick.className = 'tick';
+  tick.style.left = ((t - T0) / SPAN * 100) + '%';
+
+  const bar = document.createElement('div');
+  bar.className = 'tick-bar';
+  tick.appendChild(bar);
+
+  if (t < T1) {
+    const label = document.createElement('div');
+    label.className = 'tick-label';
+    label.innerHTML = `<span>${dn[i % 2]}</span><span>${fmt(t)}</span>`;
+    tick.appendChild(label);
+  }
+  ruler.appendChild(tick);
+}
+
+function getRW() { return ruler.getBoundingClientRect().width; }
+
+function makeInd(time, isEnd, lineH) {
+  const el = document.createElement('div');
+  el.className = 'ov-ind';
+  el.style.alignItems = isEnd ? 'flex-end' : 'flex-start';
+  if (isEnd) el.style.transform = 'translateX(-100%)';
+  el.innerHTML = `<div class="ov-ind-line" style="height:${lineH}px;"></div>
+    <div class="ov-ind-time">${time}</div>`;
+  return el;
+}
+
+function createOverlay(deathMin) {
+  const lineH    = BASE_LINE + (ovIndex % LEVELS) * STAGGER;
+  ovIndex++;
+
+  const w        = getRW();
+  const wS       = (R_MIN / SPAN) * w;
+  const wD       = (R_VAR  / SPAN) * w;
+  const spawnMin = deathMin + R_MIN + R_VAR;
+  const x0       = Math.max(0, Math.min(((deathMin - T0) / SPAN) * w, w - wS - wD));
+
+  // Overlay bar
+  const ov = document.createElement('div');
+  ov.className = 'overlay';
+  ov.style.left  = x0 + 'px';
+  ov.style.width = (wS + wD) + 'px';
+
+  const solid = document.createElement('div');
+  solid.className = 'ov-solid';
+  solid.style.cssText = `width:${wS}px; background:${COLOR}44; border:1.5px solid ${COLOR}; border-right:none;`;
+
+  const dotd = document.createElement('div');
+  dotd.className = 'ov-dotted';
+  dotd.style.cssText = `left:${wS}px; width:${wD}px; border:1.5px dashed ${COLOR}; border-left:none;
+    background:repeating-linear-gradient(90deg,${COLOR}33 0,${COLOR}33 6px,transparent 6px,transparent 12px);`;
+
+  ov.append(solid, dotd);
+
+  const iS = makeInd(fmt(deathMin), false, lineH);
+  iS.style.left = x0 + 'px';
+
+  const iE = makeInd(fmt(spawnMin), true, lineH);
+  iE.style.left = (x0 + wS + wD) + 'px';
+
+  function sync() {
+    const left = parseFloat(ov.style.left);
+    const dm   = T0 + (left / getRW()) * SPAN;
+    iS.style.left = left + 'px';
+    iE.style.left = (left + wS + wD) + 'px';
+    iS.querySelector('.ov-ind-time').textContent = fmt(dm);
+    iE.querySelector('.ov-ind-time').textContent = fmt(dm + R_MIN + R_VAR);
+  }
+
+  ov.addEventListener('contextmenu', e => {
+    e.preventDefault(); e.stopPropagation();
+    ov.remove(); iS.remove(); iE.remove();
+  });
+
+  let dragging = false, dragStartX = 0, startLeft = 0;
+
+  ov.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    dragging   = true;
+    dragStartX = e.clientX;
+    startLeft  = parseFloat(ov.style.left);
+    ov.style.cursor = 'grabbing';
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    globalDragging = true;
+    const max = getRW() - wS - wD;
+    ov.style.left = Math.max(0, Math.min(startLeft + e.clientX - dragStartX, max)) + 'px';
+    sync();
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (dragging) { dragging = false; ov.style.cursor = 'grab'; }
+  });
+
+  ruler.appendChild(ov);
+  indLayer.appendChild(iS);
+  indLayer.appendChild(iE);
+}
+
+ruler.addEventListener('click', e => {
+  if (globalDragging) { globalDragging = false; return; }
+  if (e.target.closest('.overlay')) return;
+  const r = ruler.getBoundingClientRect();
+  const x = Math.max(0, Math.min(e.clientX - r.left, r.width));
+  createOverlay(T0 + (x / r.width) * SPAN);
+});
+</script>
+</body>
+</html>
